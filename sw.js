@@ -1,6 +1,6 @@
 // Keeps a copy of the app on the phone so it works offline.
 // Change VERSION when you upload a new version, so phones fetch the update.
-const VERSION = 'looper-v2';
+const VERSION = 'looper-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

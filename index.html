@@ -545,7 +545,7 @@ function makeLayer(j, lat){
   const data = new Float32Array(S.N); data.set(got.subarray(0, S.N));
   const buf = S.ctx.createBuffer(1, S.N, rate); buf.copyToChannel(data, 0);
   const gain = S.ctx.createGain(); gain.connect(S.master);
-  const l = {id: ++S.seq, data, buf, gain, vol: 1, mute: false, gaps: countGaps(got), partial: !!j.partial, src: null};
+  const l = {id: ++S.seq, data, buf, gain, vol: 1, mute: false, gaps: countGaps(got), partial: !!j.partial, src: null, latMs: Math.round(lat/rate*1000)};
   S.layers.push(l);
   if(S.playing) startLayer(l, S.ctx.currentTime + 0.03);
   renderLayers(); ui();
@@ -558,7 +558,7 @@ function renderLayers(){
   if(!S.layers.length){ box.innerHTML = '<p class="dim" style="margin:0">No layers yet.</p>'; return; }
   S.layers.forEach(l=>{
     const row = document.createElement('div'); row.className = 'layer';
-    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = 'Layer ' + l.id + (l.partial ? ' (part pass)' : '');
+    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = 'Layer ' + l.id + (l.partial ? ' (part pass)' : '') + ' · corrected ' + l.latMs + ' ms';
     const bd = document.createElement('span');
     bd.className = 'badge ' + (l.gaps ? 'bad' : 'good');
     bd.textContent = l.gaps ? (l.gaps + ' possible gap' + (l.gaps>1?'s':'')) : '0 gaps';
