@@ -607,13 +607,13 @@ function drawWave(cv, data){
 const sleep = ms => new Promise(r=>setTimeout(r, ms));
 async function calibrate(){
   if(!S.ctx || S.playing || S.calib) return;
-  S.calib = true; ui(); info('Calibrating: you should hear 8 clicks…');
+  S.calib = true; ui(); info('Calibrating: you should hear 8 clicks, about 10 seconds…');
   const ctx = S.ctx, rate = ctx.sampleRate;
   const imp = ctx.createBuffer(1, Math.round(rate*0.006), rate);
   const d = imp.getChannelData(0);
   for(let i=0;i<d.length;i++) d[i] = Math.cos(2*Math.PI*2500*i/rate)*Math.exp(-i/(rate*0.0015))*0.95;
   const g = ctx.createGain(); g.connect(ctx.destination);
-  const base = Math.round((ctx.currentTime + 0.6)*rate), step = Math.round(0.45*rate), times = [];
+  const base = Math.round((ctx.currentTime + 0.6)*rate), step = Math.round(1.2*rate), times = [];
   for(let i=0;i<8;i++){
     const f = base + i*step;
     const s = ctx.createBufferSource(); s.buffer = imp; s.connect(g); s.start(f/rate);
@@ -622,7 +622,7 @@ async function calibrate(){
   const endF = base + 8*step + Math.round(0.5*rate);
   const t = Date.now();
   while(S.latestEnd < endF && Date.now() - t < 12000) await sleep(50);
-  const win = Math.round(0.4*rate), offs = [];
+  const win = Math.round(1.1*rate), offs = [];
   for(const f of times){
     const w = getRange(f, win);
     let mx = 0; for(let i=0;i<w.length;i++){ const a = Math.abs(w[i]); if(a>mx) mx=a; }
