@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Looper test</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#17111a">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--bg:#17111a;--panel:#211926;--line:#3b3042;--ink:#f2edf4;--dim:#ab9fb2;--rec:#ff5a4e;--play:#7fd4e0;--warn:#ffcf5a;--ok:#9be39b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main{max-width:760px;margin:0 auto;padding:14px 14px 60px}
+h1{font-size:30px;line-height:1.05;margin:10px 0 4px}
+h2{font-size:18px;margin:0 0 10px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+button,select,input{font:inherit;font-size:16px;color:var(--ink);background:#2e2433;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 12px}
+button{cursor:pointer;font-weight:600}
+button:disabled,select:disabled,input:disabled{opacity:.4}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--play);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--dim)}
+label.ck{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:16px;min-height:44px}
+input[type=checkbox]{width:22px;height:22px;min-height:0}
+input[type=number]{width:90px}
+.dim{color:var(--dim);font-size:14px}
+.msg{border-radius:10px;padding:10px 12px;margin:10px 0;display:none}
+.msg.on{display:block}.msg.err{background:#4a1d1f;border:1px solid var(--rec)}.msg.info{background:#1d3a40;border:1px solid var(--play)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Looper test</h1>
+<p class="dim" style="margin:0">Does a relaxed-buffer looper run clean on your phone with the H1n? Record, stack layers, export. Instructions are at the bottom.</p>
+
+<style>
+#stage{padding:16px}
+#status{display:inline-block;font-weight:700;border-radius:999px;padding:4px 12px;background:#2e2433;margin-bottom:10px}
+#status.rec{background:var(--rec);color:#1a0d0c}#status.armed{background:var(--warn);color:#241b05}#status.play{background:var(--play);color:#0b2226}
+#count{font-size:44px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;float:right}
+#beats{display:flex;gap:3px;margin:12px 0 6px;flex-wrap:nowrap}
+#beats div{flex:1;height:34px;border-radius:5px;background:#2e2433}
+#beats div.bar{background:#3a2e40}
+#beats div.on{background:var(--play)}
+#beats.rec div.on{background:var(--rec)}
+#bigrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px}
+#bigrow button{min-height:76px;font-size:20px}
+#recBtn{background:var(--rec);color:#1a0d0c;border:0}
+#recBtn.active{background:#ffd2ce}
+#playBtn{background:var(--play);color:#0b2226;border:0}
+#meterWrap{height:10px;border-radius:5px;background:#2e2433;overflow:hidden;margin-top:12px}
+#meter{height:100%;width:0;background:var(--ok)}
+#meter.clip{background:var(--rec)}
+</style>
+<section id="stage">
+  <div id="count">–</div>
+  <div id="status">Audio off</div>
+  <div class="dim" id="sub">Press Start audio below.</div>
+  <div id="beats"></div>
+  <div id="bigrow">
+    <button id="recBtn" disabled>Rec</button>
+    <button id="playBtn" disabled>Play</button>
+    <button id="undoBtn" disabled>Undo</button>
+  </div>
+  <div id="meterWrap"><div id="meter"></div></div>
+  <div class="dim" style="margin-top:4px">Input level</div>
+</section>
+
+<div class="msg err" id="err"></div>
+<div class="msg info" id="info"></div>
+
+<section>
+  <h2>1 · Audio</h2>
+  <div class="row">
+    <button id="startBtn">Start audio</button>
+    <label>Buffer size
+      <select id="buf">
+        <option value="0.3">Huge (300 ms)</option>
+        <option value="0.2">Extra large (200 ms)</option>
+        <option value="0.1">Large (100 ms)</option>
+        <option value="playback">Browser "playback"</option>
+        <option value="balanced">Browser "balanced"</option>
+        <option value="interactive">Smallest (Loopify-style)</option>
+      </select>
+    </label>
+    <label>Sample rate
+      <select id="rate">
+        <option value="48000">48 kHz</option>
+        <option value="44100">44.1 kHz</option>
+        <option value="auto">Phone default</option>
+      </select>
+    </label>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <label style="flex:1">Input
+      <select id="dev" disabled><option value="">(start audio first)</option></select>
+    </label>
+  </div>
+  <p class="dim" id="lockNote" style="margin:8px 0 0"></p>
+</section>
+
+<section>
+  <h2>2 · Latency calibration</h2>
+  <div class="row">
+    <button id="calBtn" disabled>Calibrate</button>
+    <label>Latency (ms)
+      <input type="number" id="lat" step="0.1" min="0" max="1000">
+    </label>
+    <button id="latDown" aria-label="Latency minus 1 ms">−1</button>
+    <button id="latUp" aria-label="Latency plus 1 ms">+1</button>
+  </div>
+  <p class="dim" id="calOut" style="margin:8px 0 0">Not calibrated yet for this buffer size and sample rate.</p>
+</section>
+
+<section>
+  <h2>3 · Loop</h2>
+  <div class="row">
+    <label>Tempo (BPM)<input type="number" id="bpm" min="40" max="240" step="1"></label>
+    <label>Beats per bar<input type="number" id="beatsIn" min="1" max="12" step="1"></label>
+    <label>Bars<input type="number" id="bars" min="1" max="32" step="1"></label>
+    <label>Record mode
+      <select id="mode">
+        <option value="cont">Keep stacking (new layer each pass)</option>
+        <option value="single">One pass, then stop</option>
+      </select>
+    </label>
+  </div>
+  <div class="row">
+    <label class="ck"><input type="checkbox" id="click"> Metronome</label>
+    <label class="ck"><input type="checkbox" id="countin"> 1-bar count-in</label>
+  </div>
+  <p class="dim" id="loopLen" style="margin:4px 0 0"></p>
+</section>
+
+<style>
+.layer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.layer:first-of-type{border-top:0}
+.layer canvas{width:100%;height:44px;display:block;background:#1a131d;border-radius:6px;grid-column:1/-1}
+.layer .ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;grid-column:1/-1}
+.layer .ctl input[type=range]{flex:1;min-width:110px;accent-color:var(--play)}
+.layer .nm{font-weight:700}
+.badge{font-size:13px;border-radius:999px;padding:2px 9px;background:#2e2433;color:var(--dim)}
+.badge.bad{background:#4a1d1f;color:#ffb3ad}
+.badge.good{background:#1f3a22;color:var(--ok)}
+button.muted{background:var(--warn);color:#241b05}
+</style>
+<section>
+  <h2>4 · Layers</h2>
+  <div id="layers"><p class="dim" style="margin:0">No layers yet.</p></div>
+  <div class="row" style="margin-top:10px">
+    <button id="mixBtn" disabled>Export mix (WAV)</button>
+    <button id="stemsBtn" disabled>Export layers (WAVs)</button>
+    <button id="clearBtn" disabled>Clear all</button>
+  </div>
+</section>
+
+<style>
+#diag{font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;color:var(--dim);margin:0}
+details{margin:0}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;font-size:17px}
+.howto ol,.howto ul{padding-left:22px;margin:6px 0}
+.howto li{margin:6px 0}
+.howto h3{font-size:16px;margin:16px 0 4px;color:var(--play)}
+kbd{background:#2e2433;border:1px solid var(--line);border-radius:5px;padding:0 6px;font-size:14px}
+</style>
+<section>
+  <details>
+    <summary>Diagnostics</summary>
+    <pre id="diag">Audio not started.</pre>
+  </details>
+</section>
+
+<section class="howto">
+  <details open>
+    <summary>How to use (read once)</summary>
+
+    <h3>What this is for</h3>
+    <p>This is a test, not the finished app. It checks one thing: if the app uses big audio buffers (the way Koala seems to) and then corrects the timing afterwards, does recording on your phone through the H1n run clean, with no stutter?</p>
+
+    <h3>Setup</h3>
+    <ol>
+      <li>Put batteries in the H1n, connect it to the phone with the USB-OTG cable and switch it to its audio interface mode.</li>
+      <li>Plug your headphones into the <b>H1n</b>, not the phone. Make sure direct monitoring is on, so you hear yourself straight from the H1n. This app never plays your input back to you. It only plays the loop.</li>
+      <li>Open this page in <b>Chrome</b>. If a red box says it needs https, see "If it won't start" below.</li>
+      <li>Close other apps and turn off battery saver.</li>
+    </ol>
+
+    <h3>Step 1 · Start audio</h3>
+    <ol>
+      <li>Pick a buffer size. Start with <b>Extra large</b>.</li>
+      <li>Tap <b>Start audio</b> and allow the microphone.</li>
+      <li>Under Input, choose the H1n (often called "USB audio" or similar). Tap something on the H1n and check that the level bar moves.</li>
+    </ol>
+    <p class="dim">Buffer size and sample rate are locked while there are layers. Tap Clear all to change them, and the app restarts audio for you.</p>
+
+    <h3>Step 2 · Calibrate (once per buffer size)</h3>
+    <ol>
+      <li><b>Take the headphones off your head first</b>, because the test clicks are loud.</li>
+      <li>Hold one earcup right against the H1n's microphones and set the H1n volume to about halfway.</li>
+      <li>Tap <b>Calibrate</b>. You'll hear 8 clicks. The app measures how long each one takes to go out and come back in.</li>
+      <li>A good result has a spread under about 3 ms. If it fails, hold the earcup closer or turn up the volume and try again.</li>
+    </ol>
+    <p class="dim">The number is saved separately for each buffer size and sample rate. You can also fine-tune it with −1/+1 (see "Timing check").</p>
+
+    <h3>Step 3 · Record</h3>
+    <ul>
+      <li>Set the tempo, beats per bar and number of bars. These lock once you've recorded a layer.</li>
+      <li><b>Rec while stopped:</b> one bar of count-in, then recording starts at the top of the loop.</li>
+      <li><b>Rec while playing:</b> recording starts at the next loop start. If you tap just after the loop starts, it catches the current pass.</li>
+      <li><b>Keep stacking:</b> each pass of the loop becomes its own layer until you tap <b>Stop rec</b>. A half-finished pass is kept too.</li>
+      <li><b>One pass:</b> records exactly one pass, then stops recording by itself while the loop keeps playing.</li>
+      <li><b>Undo</b> deletes the newest layer.</li>
+    </ul>
+
+    <h3>Step 4 · Layers and export</h3>
+    <ul>
+      <li>Each layer has mute, volume and delete, plus a waveform.</li>
+      <li>The badge shows <b>possible gaps</b>: places where the audio suddenly drops to dead silence. That is what a dropout usually looks like. "0 gaps" is what you want.</li>
+      <li><b>Export mix</b> saves one WAV of all unmuted layers. <b>Export layers</b> saves each layer as its own WAV, ready to line up in a DAW. Every file is exactly one loop long, and the tempo and bar count are in the file name. Chrome may ask whether it's OK to download multiple files.</li>
+    </ul>
+
+    <h3>The stutter test (the point of all this)</h3>
+    <ol>
+      <li>With <b>Extra large</b> buffers, record about 2 minutes in Keep stacking mode, then play it back. Listen for stutter while recording and on playback.</li>
+      <li>Check the gap badges and the "capture gaps" line in Diagnostics.</li>
+      <li>Export, then listen to the WAVs on a PC with good headphones.</li>
+      <li>Clear all, switch to smaller buffer sizes one at a time and repeat. Note where it starts to break. "Smallest" is roughly what a low-latency app like Loopify aims for.</li>
+    </ol>
+    <p>Tell me which buffer sizes were clean, your calibrated latency, and what Diagnostics says. That tells us whether to build the full app as a web app or go native.</p>
+
+    <h3>Timing check</h3>
+    <p>Turn the metronome on and record one pass of clapping along with it. On playback, the claps should land exactly on the clicks. If they flam slightly late, raise the latency by a few ms. If they flam early, lower it.</p>
+
+    <h3>Foot pedal / keyboard</h3>
+    <p><kbd>Space</kbd> or <kbd>→</kbd> or <kbd>Page Down</kbd> = Rec · <kbd>Enter</kbd> or <kbd>←</kbd> or <kbd>Page Up</kbd> = Play/Stop · <kbd>Backspace</kbd> = Undo. Most Bluetooth page-turner pedals send arrow or page keys.</p>
+
+    <h3>If it won't start</h3>
+    <p>Browsers only allow microphone access on secure (https) pages. If Chrome won't allow it when you open the file directly, put the file on a free https host. GitHub Pages works, and so does Netlify Drop (app.netlify.com/drop). Then open that link in Chrome.</p>
+    <p class="dim">Keep the screen on while recording. The app tries to stop it from sleeping, but Android can still pause audio for a page in the background.</p>
+  </details>
+</section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('lt_'+k); return v===null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('lt_'+k, JSON.stringify(v)); }catch(e){} }
+};
+
+const cfg = {
+  bpm: store.get('bpm', 100), beats: store.get('beats', 4), bars: store.get('bars', 4),
+  buf: store.get('buf', '0.2'), rate: store.get('rate', '48000'),
+  click: store.get('click', true), countIn: store.get('countIn', true),
+  mode: store.get('mode', 'cont'), dev: store.get('dev', '')
+};
+
+const WORKLET = `
+class Cap extends AudioWorkletProcessor{
+  constructor(){ super(); this.buf=new Float32Array(4096); this.n=0; this.start=0; }
+  flush(){ if(this.n>0){ this.port.postMessage({f:this.start, d:this.buf.slice(0,this.n)}); this.n=0; } }
+  process(inputs){
+    const inp = inputs[0];
+    if(inp && inp.length && inp[0]){
+      const a = inp[0], b = inp[1] || inp[0];
+      if(this.n>0 && currentFrame !== this.start + this.n) this.flush();
+      if(this.n===0) this.start = currentFrame;
+      for(let i=0;i<a.length;i++) this.buf[this.n++] = (a[i]+b[i])*0.5;
+      if(this.n >= 4096-128) this.flush();
+    }
+    return true;
+  }
+}
+registerProcessor('cap', Cap);`;
+
+const S = {
+  ctx:null, node:null, stream:null, src:null, master:null, clickGain:null, countGain:null,
+  clickBuf:null, countBuf:null, clickSrc:null, countSrc:null,
+  chunks:[], latestEnd:0, prevEnd:-1, capGaps:0, peak:0,
+  layers:[], jobs:[], playing:false, t0F:0, N:0,
+  rec:'idle', recK:0, nextK:0, calib:false, seq:0, pollId:0, wake:null, clearArm:0
+};
+
+/* ---------- helpers ---------- */
+const sr = () => S.ctx ? S.ctx.sampleRate : (cfg.rate==='auto' ? 48000 : +cfg.rate);
+const latKey = () => 'lat_' + cfg.buf + '_' + (S.ctx ? S.ctx.sampleRate : cfg.rate);
+const getLat = () => { const v = parseFloat($('lat').value); return isFinite(v) && v>=0 ? v : 0; };
+const latF = () => Math.round(getLat()/1000*sr());
+const beatF = () => 60/cfg.bpm*sr();
+const loopFrames = () => Math.round(cfg.bars*cfg.beats*beatF());
+const barFrames = () => Math.round(cfg.beats*beatF());
+const nowFrame = () => Math.floor(S.ctx.currentTime*S.ctx.sampleRate);
+
+function showMsg(id, text){ const el=$(id); el.textContent=text||''; el.classList.toggle('on', !!text); }
+const err = t => showMsg('err', t);
+const info = t => showMsg('info', t);
+
+/* ---------- click sounds ---------- */
+function burst(d, at, freq, amp, rate){
+  const len = Math.round(rate*0.03);
+  for(let i=0;i<len && at+i<d.length;i++){
+    d[at+i] += Math.sin(2*Math.PI*freq*i/rate)*Math.exp(-i/(rate*0.006))*amp;
+  }
+}
+function buildClicks(){
+  if(!S.ctx) return;
+  const rate = S.ctx.sampleRate, bf = beatF();
+  S.N = loopFrames();
+  S.clickBuf = S.ctx.createBuffer(1, S.N, rate);
+  const d = S.clickBuf.getChannelData(0);
+  const total = cfg.bars*cfg.beats;
+  for(let b=0;b<total;b++) burst(d, Math.round(b*bf), b%cfg.beats===0 ? 1600 : 1000, b%cfg.beats===0 ? 0.7 : 0.45, rate);
+  const nb = barFrames();
+  S.countBuf = S.ctx.createBuffer(1, nb, rate);
+  const c = S.countBuf.getChannelData(0);
+  for(let b=0;b<cfg.beats;b++) burst(c, Math.round(b*bf), 1300, 0.6, rate);
+}
+
+/* ---------- audio start/stop ---------- */
+async function startAudio(){
+  err('');
+  if(!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    err('This page needs a secure (https) address to use the microphone. Chrome is blocking it here. See "If it won\'t start" in the instructions below.');
+    return;
+  }
+  try{
+    const hint = isNaN(+cfg.buf) ? cfg.buf : +cfg.buf;
+    const opts = {latencyHint: hint};
+    if(cfg.rate !== 'auto') opts.sampleRate = +cfg.rate;
+    const ctx = new AudioContext(opts);
+    S.ctx = ctx;
+    const stream = await openStream(cfg.dev);
+    S.stream = stream;
+    const url = URL.createObjectURL(new Blob([WORKLET], {type:'application/javascript'}));
+    await ctx.audioWorklet.addModule(url);
+    S.node = new AudioWorkletNode(ctx, 'cap', {numberOfInputs:1, numberOfOutputs:1, outputChannelCount:[1], channelCount:2, channelCountMode:'explicit'});
+    S.node.port.onmessage = onChunk;
+    const sink = ctx.createGain(); sink.gain.value = 0;
+    S.node.connect(sink); sink.connect(ctx.destination);
+    S.src = ctx.createMediaStreamSource(stream); S.src.connect(S.node);
+    S.master = ctx.createGain(); S.master.connect(ctx.destination);
+    S.clickGain = ctx.createGain(); S.clickGain.gain.value = cfg.click ? 0.8 : 0; S.clickGain.connect(ctx.destination);
+    S.countGain = ctx.createGain(); S.countGain.gain.value = 0.8; S.countGain.connect(ctx.destination);
+    await ctx.resume();
+    buildClicks();
+    await listDevices();
+    loadLat();
+    try{ if(navigator.wakeLock) S.wake = await navigator.wakeLock.request('screen'); }catch(e){}
+    if(!S.pollId) S.pollId = setInterval(poll, 40);
+    ui();
+  }catch(e){
+    err('Could not start audio: ' + (e && e.message ? e.message : e) + '. Try another sample rate or buffer size, or check the microphone permission.');
+    await stopAudio();
+  }
+}
+
+async function openStream(devId){
+  const c = {audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:{ideal:2}}};
+  if(devId) c.audio.deviceId = {exact:devId};
+  try{ return await navigator.mediaDevices.getUserMedia(c); }
+  catch(e){ if(devId){ delete c.audio.deviceId; return await navigator.mediaDevices.getUserMedia(c); } throw e; }
+}
+
+async function stopAudio(){
+  stopAll();
+  try{ S.stream && S.stream.getTracks().forEach(t=>t.stop()); }catch(e){}
+  try{ S.ctx && await S.ctx.close(); }catch(e){}
+  try{ S.wake && S.wake.release(); }catch(e){}
+  Object.assign(S, {ctx:null, node:null, stream:null, src:null, wake:null, chunks:[], latestEnd:0, prevEnd:-1, capGaps:0, jobs:[]});
+  ui();
+}
+
+async function restartAudio(){ if(S.ctx){ await stopAudio(); await startAudio(); } }
+
+async function listDevices(){
+  const sel = $('dev');
+  let ds = [];
+  try{ ds = (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'); }catch(e){}
+  const cur = S.stream ? (S.stream.getAudioTracks()[0].getSettings().deviceId || '') : '';
+  sel.innerHTML = '';
+  ds.forEach((d,i)=>{
+    const o = document.createElement('option');
+    o.value = d.deviceId; o.textContent = d.label || ('Input ' + (i+1));
+    if(d.deviceId === cur) o.selected = true;
+    sel.appendChild(o);
+  });
+  sel.disabled = !ds.length;
+}
+
+async function swapInput(id){
+  if(!S.ctx) return;
+  try{
+    const st = await openStream(id);
+    try{ S.src.disconnect(); }catch(e){}
+    S.stream.getTracks().forEach(t=>t.stop());
+    S.stream = st; S.src = S.ctx.createMediaStreamSource(st); S.src.connect(S.node);
+    cfg.dev = id; store.set('dev', id);
+    await listDevices();
+  }catch(e){ err('Could not switch input: ' + e.message); }
+}
+
+/* ---------- capture ---------- */
+function onChunk(ev){
+  const {f, d} = ev.data;
+  if(S.prevEnd >= 0 && f !== S.prevEnd) S.capGaps++;
+  S.prevEnd = f + d.length;
+  S.chunks.push({f, d});
+  S.latestEnd = f + d.length;
+  let pk = 0; for(let i=0;i<d.length;i+=4){ const a = Math.abs(d[i]); if(a>pk) pk=a; }
+  S.peak = Math.max(pk, S.peak*0.85);
+  const keep = S.ctx ? S.ctx.sampleRate*120 : 0;
+  while(S.chunks.length && S.chunks[0].f + S.chunks[0].d.length < S.latestEnd - keep) S.chunks.shift();
+}
+
+function getRange(start, len){
+  const out = new Float32Array(len), end = start + len;
+  for(const c of S.chunks){
+    const cs = c.f, ce = c.f + c.d.length;
+    if(ce <= start || cs >= end) continue;
+    const a = Math.max(cs, start), b = Math.min(ce, end);
+    out.set(c.d.subarray(a-cs, b-cs), a-start);
+  }
+  return out;
+}
+
+function countGaps(a){
+  let run = 0, gaps = 0;
+  for(let i=0;i<a.length;i++){
+    if(a[i] === 0){ run++; if(run === 64) gaps++; } else run = 0;
+  }
+  return gaps;
+}
+
+/* ---------- transport ---------- */
+function loopSrc(buf, dest, when, offsetF){
+  const s = S.ctx.createBufferSource();
+  s.buffer = buf; s.loop = true; s.connect(dest);
+  s.start(when, (offsetF||0)/S.ctx.sampleRate);
+  return s;
+}
+function startLayer(l, when){
+  const rate = S.ctx.sampleRate, t0 = S.t0F/rate;
+  let off;
+  if(when <= t0){ when = t0; off = 0; }
+  else off = ((Math.round(when*rate) - S.t0F) % S.N + S.N) % S.N;
+  try{ l.src && l.src.stop(); }catch(e){}
+  l.src = loopSrc(l.buf, l.gain, when, off);
+}
+function startTransport(t0F){
+  S.t0F = t0F; S.playing = true;
+  const t0 = t0F/S.ctx.sampleRate;
+  S.clickSrc = loopSrc(S.clickBuf, S.clickGain, t0, 0);
+  S.layers.forEach(l=>startLayer(l, t0));
+  ui();
+}
+function stopAll(){
+  if(S.rec === 'rec') stopRec(); else S.rec = 'idle';
+  [S.clickSrc, S.countSrc, ...S.layers.map(l=>l.src)].forEach(s=>{ try{ s && s.stop(); }catch(e){} });
+  S.layers.forEach(l=>l.src=null);
+  S.clickSrc = S.countSrc = null;
+  S.playing = false;
+  ui();
+}
+function playPress(){
+  if(!S.ctx || S.calib) return;
+  if(S.playing){ stopAll(); return; }
+  startTransport(Math.round((S.ctx.currentTime + 0.12)*S.ctx.sampleRate));
+}
+
+function recPress(){
+  if(!S.ctx || S.calib) return;
+  if(S.rec === 'rec'){
+    const inCount = nowFrame() < S.t0F;
+    stopRec();
+    if(inCount && !S.layers.length) stopAll();
+    ui(); return;
+  }
+  if(S.rec === 'armed'){ S.rec = 'idle'; ui(); return; }
+  const rate = S.ctx.sampleRate;
+  if(S.playing){
+    const pos = nowFrame() - S.t0F;
+    const curK = Math.floor(pos / S.N), into = pos - curK*S.N;
+    S.recK = (pos >= 0 && into < 0.15*rate) ? curK : curK + 1;
+    S.nextK = S.recK;
+    S.rec = S.recK <= curK ? 'rec' : 'armed';
+  }else{
+    const nb = barFrames();
+    const t0F = Math.round(S.ctx.currentTime*rate) + Math.round(0.15*rate) + (cfg.countIn ? nb : 0);
+    if(cfg.countIn){
+      const s = S.ctx.createBufferSource(); s.buffer = S.countBuf; s.connect(S.countGain);
+      s.start((t0F - nb)/rate); S.countSrc = s;
+    }
+    S.recK = 0; S.nextK = 0; S.rec = 'rec';
+    startTransport(t0F);
+  }
+  ui();
+}
+
+function stopRec(){
+  poll();
+  const nf = nowFrame();
+  const curK = Math.floor((nf - S.t0F) / S.N);
+  if(S.rec === 'rec' && curK >= S.recK && curK >= S.nextK){
+    const start = S.t0F + curK*S.N, len = nf - start;
+    if(len > S.ctx.sampleRate*0.25) S.jobs.push({start, len, partial:true});
+  }
+  S.rec = 'idle';
+}
+
+/* ---------- polling: turn finished passes into layers ---------- */
+function poll(){
+  if(!S.ctx) return;
+  const nf = nowFrame();
+  if(S.playing && (S.rec === 'armed' || S.rec === 'rec')){
+    const curK = Math.floor((nf - S.t0F) / S.N);
+    if(S.rec === 'armed' && curK >= S.recK){ S.rec = 'rec'; ui(); }
+    if(S.rec === 'rec'){
+      while(S.nextK < curK && S.nextK >= S.recK){
+        S.jobs.push({start: S.t0F + S.nextK*S.N, len: S.N});
+        S.nextK++;
+        if(cfg.mode === 'single'){ S.rec = 'idle'; ui(); break; }
+      }
+    }
+  }
+  if(S.jobs.length){
+    const lat = latF();
+    S.jobs = S.jobs.filter(j=>{
+      const need = j.start + lat + j.len;
+      if(S.latestEnd >= need || nf - need > S.ctx.sampleRate*3){ makeLayer(j, lat); return false; }
+      return true;
+    });
+  }
+}
+
+function makeLayer(j, lat){
+  const rate = S.ctx.sampleRate;
+  const got = getRange(j.start + lat, j.len);
+  if(j.partial){
+    const fl = Math.min(got.length, Math.round(rate*0.005));
+    for(let i=0;i<fl;i++) got[got.length-1-i] *= i/fl;
+  }
+  const data = new Float32Array(S.N); data.set(got.subarray(0, S.N));
+  const buf = S.ctx.createBuffer(1, S.N, rate); buf.copyToChannel(data, 0);
+  const gain = S.ctx.createGain(); gain.connect(S.master);
+  const l = {id: ++S.seq, data, buf, gain, vol: 1, mute: false, gaps: countGaps(got), partial: !!j.partial, src: null};
+  S.layers.push(l);
+  if(S.playing) startLayer(l, S.ctx.currentTime + 0.03);
+  renderLayers(); ui();
+}
+
+/* ---------- layers UI ---------- */
+function renderLayers(){
+  const box = $('layers');
+  box.innerHTML = '';
+  if(!S.layers.length){ box.innerHTML = '<p class="dim" style="margin:0">No layers yet.</p>'; return; }
+  S.layers.forEach(l=>{
+    const row = document.createElement('div'); row.className = 'layer';
+    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = 'Layer ' + l.id + (l.partial ? ' (part pass)' : '');
+    const bd = document.createElement('span');
+    bd.className = 'badge ' + (l.gaps ? 'bad' : 'good');
+    bd.textContent = l.gaps ? (l.gaps + ' possible gap' + (l.gaps>1?'s':'')) : '0 gaps';
+    const cv = document.createElement('canvas');
+    const ctl = document.createElement('div'); ctl.className = 'ctl';
+    const mb = document.createElement('button'); mb.textContent = l.mute ? 'Muted' : 'Mute'; mb.className = l.mute ? 'muted' : '';
+    mb.onclick = ()=>{ l.mute = !l.mute; applyGain(l); renderLayers(); };
+    const vr = document.createElement('input'); vr.type = 'range'; vr.min = 0; vr.max = 1.5; vr.step = 0.01; vr.value = l.vol;
+    vr.setAttribute('aria-label', 'Layer ' + l.id + ' volume');
+    vr.oninput = ()=>{ l.vol = +vr.value; applyGain(l); };
+    const db = document.createElement('button'); db.textContent = 'Delete';
+    db.onclick = ()=>removeLayer(l);
+    ctl.append(mb, vr, db);
+    row.append(nm, bd, cv, ctl);
+    box.appendChild(row);
+    drawWave(cv, l.data);
+  });
+}
+function applyGain(l){ l.gain.gain.value = l.mute ? 0 : l.vol; }
+function removeLayer(l){
+  try{ l.src && l.src.stop(); }catch(e){}
+  try{ l.gain.disconnect(); }catch(e){}
+  S.layers = S.layers.filter(x=>x!==l);
+  renderLayers(); ui();
+}
+function drawWave(cv, data){
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(50, cv.clientWidth), h = 44;
+  cv.width = w*dpr; cv.height = h*dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  g.fillStyle = '#7fd4e0';
+  const per = Math.max(1, Math.floor(data.length / w));
+  for(let x=0;x<w;x++){
+    let mn = 0, mx = 0;
+    const s = x*per, e = Math.min(data.length, s+per);
+    for(let i=s;i<e;i++){ const v = data[i]; if(v<mn) mn=v; if(v>mx) mx=v; }
+    const y1 = (1 - Math.min(1,mx))*h/2, y2 = (1 - Math.max(-1,mn))*h/2;
+    g.fillRect(x, y1, 1, Math.max(1, y2-y1));
+  }
+  g.fillStyle = '#ffffff22';
+  const total = cfg.bars*cfg.beats;
+  for(let b=1;b<cfg.bars;b++) g.fillRect(Math.round(b*cfg.beats/total*w), 0, 1, h);
+}
+
+/* ---------- calibration ---------- */
+const sleep = ms => new Promise(r=>setTimeout(r, ms));
+async function calibrate(){
+  if(!S.ctx || S.playing || S.calib) return;
+  S.calib = true; ui(); info('Calibrating: you should hear 8 clicks…');
+  const ctx = S.ctx, rate = ctx.sampleRate;
+  const imp = ctx.createBuffer(1, Math.round(rate*0.006), rate);
+  const d = imp.getChannelData(0);
+  for(let i=0;i<d.length;i++) d[i] = Math.cos(2*Math.PI*2500*i/rate)*Math.exp(-i/(rate*0.0015))*0.95;
+  const g = ctx.createGain(); g.connect(ctx.destination);
+  const base = Math.round((ctx.currentTime + 0.6)*rate), step = Math.round(0.45*rate), times = [];
+  for(let i=0;i<8;i++){
+    const f = base + i*step;
+    const s = ctx.createBufferSource(); s.buffer = imp; s.connect(g); s.start(f/rate);
+    times.push(f);
+  }
+  const endF = base + 8*step + Math.round(0.5*rate);
+  const t = Date.now();
+  while(S.latestEnd < endF && Date.now() - t < 12000) await sleep(50);
+  const win = Math.round(0.4*rate), offs = [];
+  for(const f of times){
+    const w = getRange(f, win);
+    let mx = 0; for(let i=0;i<w.length;i++){ const a = Math.abs(w[i]); if(a>mx) mx=a; }
+    if(mx < 0.01) continue;
+    const th = mx*0.5;
+    for(let i=0;i<w.length;i++) if(Math.abs(w[i]) >= th){ offs.push(i); break; }
+  }
+  S.calib = false; info('');
+  if(offs.length < 5){
+    $('calOut').textContent = 'Calibration failed: only ' + offs.length + ' of 8 clicks were heard. Hold the earcup closer to the H1n mics or turn the volume up, then try again.';
+  }else{
+    offs.sort((a,b)=>a-b);
+    const med = offs[Math.floor(offs.length/2)];
+    const spread = (offs[offs.length-2] - offs[1]) / rate * 1000;
+    const ms = Math.round(med/rate*10000)/10;
+    $('lat').value = ms; saveLat();
+    $('calOut').textContent = 'Measured ' + ms + ' ms (spread ' + spread.toFixed(1) + ' ms, ' + offs.length + '/8 clicks). ' +
+      (spread > 3 ? 'The spread is high, so timing may wander. Try again, closer and a bit louder.' : 'Looks consistent.');
+  }
+  ui();
+}
+function loadLat(){
+  const v = store.get(latKey(), null);
+  $('lat').value = v === null ? 0 : v;
+  $('calOut').textContent = v === null ? 'Not calibrated yet for this buffer size and sample rate.' : 'Saved value for this buffer size and sample rate.';
+}
+function saveLat(){ store.set(latKey(), getLat()); }
+
+/* ---------- export ---------- */
+function wav(data, rate){
+  const n = data.length, b = new ArrayBuffer(44 + n*3), v = new DataView(b);
+  const w = (o,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  w(0,'RIFF'); v.setUint32(4, 36+n*3, true); w(8,'WAVE'); w(12,'fmt ');
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,rate,true); v.setUint32(28,rate*3,true); v.setUint16(32,3,true); v.setUint16(34,24,true);
+  w(36,'data'); v.setUint32(40, n*3, true);
+  let o = 44;
+  for(let i=0;i<n;i++){
+    const s = Math.max(-1, Math.min(1, data[i])), x = Math.round(s*8388607);
+    v.setUint8(o, x & 255); v.setUint8(o+1, (x>>8) & 255); v.setUint8(o+2, (x>>16) & 255); o += 3;
+  }
+  return new Blob([b], {type:'audio/wav'});
+}
+function download(blob, name){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+}
+const baseName = () => 'loop_' + cfg.bpm + 'bpm_' + cfg.beats + '-4_' + cfg.bars + 'bars';
+function exportMix(){
+  if(!S.layers.length) return;
+  const mix = new Float32Array(S.N);
+  S.layers.forEach(l=>{ if(l.mute) return; for(let i=0;i<S.N;i++) mix[i] += l.data[i]*l.vol; });
+  download(wav(mix, S.ctx.sampleRate), baseName() + '_mix.wav');
+}
+async function exportStems(){
+  for(const l of S.layers){
+    download(wav(l.data, S.ctx.sampleRate), baseName() + '_layer' + String(l.id).padStart(2,'0') + '.wav');
+    await sleep(500);
+  }
+}
+
+/* ---------- UI ---------- */
+function renderBeats(){
+  const total = cfg.bars*cfg.beats, box = $('beats');
+  box.innerHTML = '';
+  for(let i=0;i<total;i++){ const d = document.createElement('div'); if(i%cfg.beats===0) d.className='bar'; box.appendChild(d); }
+  const secs = cfg.bars*cfg.beats*60/cfg.bpm;
+  $('loopLen').textContent = 'Loop length: ' + secs.toFixed(2) + ' s (' + cfg.bars + ' bar' + (cfg.bars>1?'s':'') + ' of ' + cfg.beats + ' at ' + cfg.bpm + ' BPM)';
+}
+
+function ui(){
+  const on = !!S.ctx, locked = S.layers.length > 0 || S.playing || S.rec !== 'idle';
+  $('startBtn').textContent = on ? 'Stop audio' : 'Start audio';
+  $('recBtn').disabled = !on || S.calib;
+  $('playBtn').disabled = !on || S.calib;
+  $('undoBtn').disabled = !S.layers.length;
+  $('calBtn').disabled = !on || S.playing || S.calib;
+  $('recBtn').textContent = S.rec === 'rec' ? 'Stop rec' : S.rec === 'armed' ? 'Cancel' : 'Rec';
+  $('recBtn').classList.toggle('active', S.rec !== 'idle');
+  $('playBtn').textContent = S.playing ? 'Stop' : 'Play';
+  ['bpm','beatsIn','bars','buf','rate'].forEach(id => $(id).disabled = locked);
+  $('lockNote').textContent = S.layers.length ? 'Buffer size, sample rate and loop settings are locked while there are layers. Clear all to change them.' : '';
+  ['mixBtn','stemsBtn','clearBtn'].forEach(id => $(id).disabled = !S.layers.length);
+  if(!S.layers.length){ S.clearArm = 0; $('clearBtn').textContent = 'Clear all'; }
+}
+
+function frame(){
+  requestAnimationFrame(frame);
+  const st = $('status'), sub = $('sub'), cells = $('beats').children;
+  let label = 'Audio off', cls = '', subTxt = 'Press Start audio below.', cur = -1, countTxt = '–';
+  if(S.ctx){
+    const rate = S.ctx.sampleRate;
+    const heard = Math.floor((S.ctx.currentTime - (S.ctx.outputLatency || S.ctx.baseLatency || 0))*rate);
+    const nf = nowFrame();
+    if(S.playing){
+      const pos = heard - S.t0F;
+      const bf = beatF();
+      if(pos >= 0){
+        const inLoop = pos % S.N;
+        cur = Math.floor(inLoop / bf);
+        countTxt = (Math.floor(cur/cfg.beats)+1) + '.' + (cur%cfg.beats+1);
+      }else{
+        countTxt = 'in ' + Math.max(1, Math.ceil(-pos/bf));
+      }
+    }
+    if(S.calib){ label = 'Calibrating'; subTxt = 'Listen for 8 clicks.'; }
+    else if(S.rec === 'rec' && nf < S.t0F){ label = 'Count-in'; cls = 'armed'; subTxt = 'Recording starts at the top of the loop.'; }
+    else if(S.rec === 'rec'){
+      const k = Math.floor((nf - S.t0F)/S.N) - S.recK + 1;
+      label = 'Recording · pass ' + Math.max(1,k); cls = 'rec';
+      subTxt = cfg.mode === 'single' ? 'One pass, then stops by itself.' : 'Each pass becomes a new layer. Tap Stop rec to end.';
+    }
+    else if(S.rec === 'armed'){ label = 'Armed'; cls = 'armed'; subTxt = 'Recording starts at the next loop start.'; }
+    else if(S.playing){ label = 'Playing'; cls = 'play'; subTxt = S.layers.length + ' layer' + (S.layers.length===1?'':'s'); }
+    else { label = 'Stopped'; subTxt = 'Ready. Rec starts with a count-in.'; }
+  }
+  st.textContent = label; st.className = cls; sub.textContent = subTxt; $('count').textContent = countTxt;
+  $('beats').classList.toggle('rec', S.rec === 'rec');
+  for(let i=0;i<cells.length;i++) cells[i].classList.toggle('on', i === cur);
+  const m = $('meter'); m.style.width = Math.min(100, S.peak*100) + '%'; m.classList.toggle('clip', S.peak > 0.97);
+}
+
+function diag(){
+  if(!S.ctx){ $('diag').textContent = 'Audio not started.'; return; }
+  const c = S.ctx, tr = S.stream && S.stream.getAudioTracks()[0], ts = tr ? tr.getSettings() : {};
+  const ms = v => v === undefined ? 'n/a' : (v*1000).toFixed(1) + ' ms';
+  $('diag').textContent = [
+    'Buffer setting:   ' + $('buf').selectedOptions[0].textContent,
+    'Engine rate:      ' + c.sampleRate + ' Hz',
+    'Input rate:       ' + (ts.sampleRate ? ts.sampleRate + ' Hz' : 'n/a') + (ts.sampleRate && ts.sampleRate !== c.sampleRate ? '  (differs: Chrome is converting)' : ''),
+    'Input channels:   ' + (ts.channelCount || 'n/a'),
+    'Base latency:     ' + ms(c.baseLatency),
+    'Output latency:   ' + ms(c.outputLatency),
+    'Calibrated:       ' + getLat() + ' ms round trip',
+    'Input device:     ' + (tr ? tr.label : 'n/a'),
+    'Capture gaps:     ' + S.capGaps + (S.capGaps ? '  (audio frames missing between input chunks)' : ''),
+    'Engine state:     ' + c.state
+  ].join('\n');
+}
+
+/* ---------- bindings ---------- */
+function setNum(id, key, min, max){
+  const el = $(id);
+  el.value = cfg[key];
+  el.addEventListener('change', ()=>{
+    let v = Math.round(+el.value); if(!isFinite(v)) v = cfg[key];
+    v = Math.min(max, Math.max(min, v)); el.value = v;
+    cfg[key] = v; store.set(key, v);
+    renderBeats(); buildClicks();
+  });
+}
+setNum('bpm', 'bpm', 40, 240);
+setNum('beatsIn', 'beats', 1, 12);
+setNum('bars', 'bars', 1, 32);
+
+$('buf').value = cfg.buf;
+$('rate').value = cfg.rate;
+$('mode').value = cfg.mode;
+$('click').checked = cfg.click;
+$('countin').checked = cfg.countIn;
+
+$('buf').addEventListener('change', async e=>{ cfg.buf = e.target.value; store.set('buf', cfg.buf); await restartAudio(); if(!S.ctx) loadLat(); });
+$('rate').addEventListener('change', async e=>{ cfg.rate = e.target.value; store.set('rate', cfg.rate); await restartAudio(); if(!S.ctx) loadLat(); });
+$('mode').addEventListener('change', e=>{ cfg.mode = e.target.value; store.set('mode', cfg.mode); });
+$('click').addEventListener('change', e=>{ cfg.click = e.target.checked; store.set('click', cfg.click); if(S.clickGain) S.clickGain.gain.value = cfg.click ? 0.8 : 0; });
+$('countin').addEventListener('change', e=>{ cfg.countIn = e.target.checked; store.set('countIn', cfg.countIn); });
+$('dev').addEventListener('change', e=>swapInput(e.target.value));
+
+$('startBtn').addEventListener('click', ()=>{ S.ctx ? stopAudio() : startAudio(); });
+$('recBtn').addEventListener('click', recPress);
+$('playBtn').addEventListener('click', playPress);
+$('undoBtn').addEventListener('click', ()=>{ const l = S.layers[S.layers.length-1]; if(l) removeLayer(l); });
+$('calBtn').addEventListener('click', calibrate);
+$('lat').addEventListener('change', saveLat);
+$('latDown').addEventListener('click', ()=>{ $('lat').value = Math.max(0, Math.round((getLat()-1)*10)/10); saveLat(); });
+$('latUp').addEventListener('click', ()=>{ $('lat').value = Math.round((getLat()+1)*10)/10; saveLat(); });
+$('mixBtn').addEventListener('click', exportMix);
+$('stemsBtn').addEventListener('click', exportStems);
+$('clearBtn').addEventListener('click', ()=>{
+  if(!S.clearArm){
+    S.clearArm = 1; $('clearBtn').textContent = 'Tap again to clear';
+    setTimeout(()=>{ if(S.clearArm){ S.clearArm = 0; $('clearBtn').textContent = 'Clear all'; } }, 3000);
+    return;
+  }
+  stopAll();
+  S.layers.forEach(l=>{ try{ l.gain.disconnect(); }catch(e){} });
+  S.layers = []; S.seq = 0; S.clearArm = 0;
+  renderLayers(); ui();
+});
+
+document.addEventListener('keydown', e=>{
+  const tag = (e.target.tagName || '').toLowerCase();
+  if(tag === 'input' || tag === 'select' || tag === 'textarea') return;
+  const k = e.key;
+  if(k === ' ' || k === 'ArrowRight' || k === 'PageDown'){ e.preventDefault(); recPress(); }
+  else if(k === 'Enter' || k === 'ArrowLeft' || k === 'PageUp'){ e.preventDefault(); playPress(); }
+  else if(k === 'Backspace'){ e.preventDefault(); const l = S.layers[S.layers.length-1]; if(l) removeLayer(l); }
+});
+
+document.addEventListener('visibilitychange', async ()=>{
+  if(document.visibilityState === 'visible' && S.ctx){
+    try{ if(navigator.wakeLock) S.wake = await navigator.wakeLock.request('screen'); }catch(e){}
+    try{ await S.ctx.resume(); }catch(e){}
+  }
+});
+window.addEventListener('resize', ()=>renderLayers());
+
+renderBeats();
+loadLat();
+ui();
+setInterval(diag, 1000);
+requestAnimationFrame(frame);
+if('serviceWorker' in navigator && location.protocol==='https:'){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+}
+</script>
+</body>
+</html>
